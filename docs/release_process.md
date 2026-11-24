@@ -45,11 +45,11 @@ While the project is on 0.x, `major_on_zero = false` is set, so a breaking chang
 
 ## Non-conventional commits
 
-PSR ignores commits that are not in conventional format. They never trigger a release and are left out of the release notes. If a push to `main` contains only such commits, nothing is released.
+PSR ignores commits that are not in conventional format. They never trigger a release, and if a push to `main` contains only such commits, nothing is released. They will usually be missing from the release notes too, because git-cliff only lists commits that match its type patterns.
 
 The pre-commit hook that checks commit messages is opt-in, so it does not guarantee anything on `main`.
 
-Planned enforcement (follow-up, not yet in place): allow squash merges only, and add a required status check that validates the PR title as a conventional commit. The PR title then becomes the commit message on `main`, so only conventional commits can arrive through a PR. This does not cover direct pushes by administrators, which is why direct pushes to `main` should stay disabled. Update this section when that check is added.
+This is accepted deliberately: nothing in CI enforces the format, so a non-conventional commit is silent. Its changes are not lost, they ship with the next release triggered by a conventional commit, but they are not reflected in that release's version number. Reviewers should ask for a conventional commit message before merging.
 
 ## Troubleshooting
 
