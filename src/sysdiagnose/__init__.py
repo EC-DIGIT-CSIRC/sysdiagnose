@@ -29,6 +29,13 @@ class Sysdiagnose:
         # kinda caching, so it's not loaded unless necessary
         # load cases + migration of old cases format to new format
         if not self._cases or force:
+            # If there is no cases file yet, report an empty set without creating
+            # the cases folder, the cases.json file, or a lock file. Reading the
+            # (non-existent) case list must not have side effects on disk.
+            if not os.path.exists(self.config.cases_file):
+                self._cases = {}
+                return self._cases
+
             lock = FileLock(self.config.cases_file)
             try:
                 lock.acquire()
@@ -45,9 +52,10 @@ class Sysdiagnose:
                         json.dump(self._cases, f, indent=4, sort_keys=True)
                         f.truncate()
             except FileNotFoundError:
+                # No cases file yet: report an empty set in memory without
+                # creating the cases folder or an empty cases.json on disk.
+                # The file is only written when a case is actually created.
                 self._cases = {}
-                with open(self.config.cases_file, "w") as f:
-                    json.dump(self._cases, f, indent=4)
             finally:
                 lock.release()
 
@@ -174,12 +182,21 @@ class Sysdiagnose:
         lock = FileLock(self.config.cases_file)
         try:
             lock.acquire()
-            with open(self.config.cases_file, "r+") as f:
-                self._cases = json.load(f)  # load latest version
-                self._cases[case["case_id"]] = case  # update own case
-                f.seek(0)  # go back to the beginning of the file
+            # Load the latest version if the file already exists; otherwise start
+            # fresh. cases.json is no longer created eagerly when Sysdiagnose is
+            # instantiated, so it may not exist yet on the first case creation.
+            # Note: do not use "a+" here — on Linux O_APPEND forces every write to
+            # the end of the file regardless of seek(), which would append a second
+            # JSON object instead of overwriting and corrupt cases.json.
+            try:
+                with open(self.config.cases_file) as f:
+                    self._cases = json.load(f)
+            except FileNotFoundError:
+                self._cases = {}
+
+            self._cases[case["case_id"]] = case  # update own case
+            with open(self.config.cases_file, "w") as f:
                 json.dump(self._cases, f, indent=4, sort_keys=True)  # save the updated version
-                f.truncate()  # truncate the rest of the file ensuring no old data is left
         finally:
             lock.release()
 
@@ -411,23 +428,22 @@ class Sysdiagnose:
         """
         Extracts the sysdiagnose files from the given sysdiagnose file to the specified destination folder.
 
+        The archive is untrusted input: an archive with a member that would land outside
+        destination_folder (absolute path, ".." traversal, link escaping the folder, device node) is
+        rejected.
+
         :param sysdiagnose_file: Path to the sysdiagnose file.
         :param destination_folder: Path to the destination folder where files will be extracted.
         """
         if os.path.isfile(sysdiagnose_file):
             try:
                 with tarfile.open(sysdiagnose_file) as tf:
-                    # Extract the sysdiagnose files to the destination folder
-                    tf.extractall(path=destination_folder, filter=None)
-            except TypeError:
-                # python 3.11 compatibility
-                try:
-                    with tarfile.open(sysdiagnose_file) as tf:
-                        tf.extractall(path=destination_folder)
-                except Exception as e:
-                    raise Exception(
-                        f"Error while decompressing sysdiagnose file {sysdiagnose_file}. Reason: {e!s}"
-                    ) from e
+                    # The archive is untrusted input (it comes from a potentially compromised
+                    # device). `filter="data"` rejects absolute paths, ".." traversal, links
+                    # pointing outside the destination, device nodes and setuid/setgid bits.
+                    # It is the stable, supported API from Python 3.11.4 onwards (and the default
+                    # from 3.14), which is why `requires-python` is pinned to >=3.11.4.
+                    tf.extractall(path=destination_folder, filter="data")
             except Exception as e:
                 raise Exception(f"Error while decompressing sysdiagnose file {sysdiagnose_file}. Reason: {e!s}") from e
 
@@ -502,35 +518,25 @@ class Sysdiagnose:
         return case
 
     def parse(self, parser: str, case_id: str) -> ResultSummary:
-        # Load parser module
-        module = importlib.import_module(f"sysdiagnose.parsers.{parser}")
-        parser_instance = None
+        # Load parser module. A broken module raises out of get_parser_class (not silently
+        # skipped); an unknown name returns None and becomes a NotImplementedError below.
+        cls = self.config.get_parser_class(parser)
+        if cls is None:
+            raise NotImplementedError(f"Parser '{parser}' does not exist or has problems")
         case = self.cases().get(case_id, {"case_id": case_id})
         case = self._ensure_case_metadata(case)
-        # figure out the class name and create an instance of it
-        for attr in dir(module):
-            obj = getattr(module, attr)
-            if isinstance(obj, type) and issubclass(obj, BaseParserInterface) and obj is not BaseParserInterface:
-                parser_instance: BaseParserInterface = obj(config=self.config, case=case)
-                break
-        if not parser_instance:
-            raise NotImplementedError(f"Parser '{parser}' does not exist or has problems")
+        parser_instance: BaseParserInterface = cls(config=self.config, case=case)
 
         parser_instance.save_result(force=True)  # force parsing
         return parser_instance.get_result_summary()
 
     def analyse(self, analyser: str, case_id: str) -> ResultSummary:
-        module = importlib.import_module(f"sysdiagnose.analysers.{analyser}")
-        analyser_instance = None
+        cls = self.config.get_analyser_class(analyser)
+        if cls is None:
+            raise NotImplementedError(f"Analyser '{analyser}' does not exist or has problems")
         case = self.cases().get(case_id, {"case_id": case_id})
         case = self._ensure_case_metadata(case)
-        for attr in dir(module):
-            obj = getattr(module, attr)
-            if isinstance(obj, type) and issubclass(obj, BaseAnalyserInterface) and obj is not BaseAnalyserInterface:
-                analyser_instance: BaseAnalyserInterface = obj(config=self.config, case=case)
-                break
-        if not analyser_instance:
-            raise NotImplementedError(f"Analyser '{analyser}' does not exist or has problems")
+        analyser_instance: BaseAnalyserInterface = cls(config=self.config, case=case)
 
         analyser_instance.save_result(force=True)  # force parsing
         return analyser_instance.get_result_summary()
