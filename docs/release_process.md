@@ -57,9 +57,11 @@ While the project is on 0.x, `major_on_zero = false` is set, so a breaking chang
 | Checkout exactly on the tag `v0.1.1` | `0.1.1` |
 | Commits after the last tag | next patch version plus a dev suffix, for example `0.1.1.dev4+g<sha>` |
 | Shallow clone without tags (default `actions/checkout`) | `0.1.dev1+g<sha>` |
-| No git metadata (GitHub "Source code" archive, distribution tarball) | the build fails with a `setuptools-scm` `LookupError` unless `SETUPTOOLS_SCM_PRETEND_VERSION=<version>` is set |
+| `git archive` or GitHub "Source code" archive of a tag | the tag version, for example `0.1.1`, read from `.git_archival.txt` |
+| `git archive` of an untagged commit | `0.1.1.dev<N>+g<sha>`, also read from `.git_archival.txt` |
+| Plain copy of the files without `.git` | the build fails with a `setuptools-scm` `LookupError` unless `SETUPTOOLS_SCM_PRETEND_VERSION=<version>` is set |
 
-Installing from a clone (`pip install .`, as in the README) or from `git+https://...` works. The values above were checked locally with `python -m build`. A CI job that builds a release should check out with `fetch-depth: 0` so the tags are available.
+Installing from a clone (`pip install .`, as in the README) or from `git+https://...` works. Archives work because `.git_archival.txt` and the `export-subst` line in `.gitattributes` make git fill in the tag information when it creates an archive. Keep both files. The values above were checked locally with `python -m build`, using `git archive` for the archive cases. A CI job that builds a release should check out with `fetch-depth: 0` so the tags are available.
 
 ## Non-conventional commits
 
