@@ -3,14 +3,38 @@
 # Please see the documentation for all configuration options:
 # https://docs.github.com/github/administering-a-repository/configuration-options-for-dependency-updates
 
+# Conventions used below:
+# - cooldown: a new release must be 7 days old before Dependabot proposes it,
+#   which gives the community time to spot and pull a compromised release.
+# - commit-message: prefixes follow Conventional Commits. "build" and "ci" do not
+#   trigger a release (see docs/release_process.md); use "fix" for pip if
+#   dependency updates should be released on their own.
+# Updates are not grouped: each dependency gets its own PR so that CI results and
+# reviews are attributed to a single change. They are reviewed and merged by hand,
+# nothing is auto-merged.
+
 version: 2
 updates:
   - package-ecosystem: "pip"
     directory: "/" # Location of package manifests
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "build"
+      include: "scope"
+    labels:
+      - "dependencies"
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    labels:
+      - "dependencies"
