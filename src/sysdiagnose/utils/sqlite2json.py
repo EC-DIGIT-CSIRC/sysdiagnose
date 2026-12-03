@@ -49,12 +49,22 @@ def gettables(dbfd):
     return tables
 
 
+def quote_identifier(name: str) -> str:
+    """
+    Quote a SQLite identifier (e.g. a table name) for use in a query.
+
+    Table names are read from sqlite_master of a database taken from the sysdiagnose archive, so they
+    are untrusted input: a name containing the quote character would close the quoted identifier and
+    the rest of the name would be parsed as SQL. Doubling embedded double quotes is the escaping
+    SQLite defines for double-quoted identifiers.
+    """
+    return '"' + str(name).replace('"', '""') + '"'
+
+
 def getcolumnsfromtable(dbfd, tablename):
     cursor = dbfd.cursor()
-    # prepared statements do not support column names, only data
-    # while the tablename is not user input, but was extracted from the database itself,
-    # we can safely use it in the query
-    cursor.execute(f"SELECT * FROM `{tablename}`")
+    # prepared statements do not support identifiers, only data, so the table name is quoted by hand
+    cursor.execute(f"SELECT * FROM {quote_identifier(tablename)}")
     col_name_list = [tuple[0] for tuple in cursor.description]
     return col_name_list
 
@@ -63,10 +73,8 @@ def table2struct(dbfd, tablename):
     table = []
     column_names = getcolumnsfromtable(dbfd, tablename)
     cursor = dbfd.cursor()
-    # prepared statements do not support column names, only data
-    # while the tablename is not user input, but was extracted from the database itself,
-    # we can safely use it in the query
-    for row in cursor.execute(f"SELECT * FROM `{tablename}`"):
+    # prepared statements do not support identifiers, only data, so the table name is quoted by hand
+    for row in cursor.execute(f"SELECT * FROM {quote_identifier(tablename)}"):
         line = {}
         ptr = 0
         for element in row:
