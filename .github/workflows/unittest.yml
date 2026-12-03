@@ -31,7 +31,7 @@ jobs:
           cargo build --release
           sudo cp ../target/release/unifiedlog_iterator /usr/local/bin/
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: ${{matrix.python-version}}
       - name: Install Python dependencies
