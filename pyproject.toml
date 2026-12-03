@@ -122,3 +122,6 @@ commit_message = "chore(release): {version} [skip ci]"
 allow_zero_version = true
 major_on_zero = false
 
+[tool.semantic_release.commit_parser_options]
+# Commit types that trigger a PATCH release. Other types (docs, ci, chore, ...) do not release.
+patch_tags = ["fix", "perf", "refactor"]
