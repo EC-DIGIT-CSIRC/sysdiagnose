@@ -1,10 +1,10 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [project]
 name = "sysdiagnose"
-version = "0.1.0"
+dynamic = ["version"]
 description = "A tool for sysdiagnose parsing and analysis"
 readme = {file = "README.md", content-type = "text/markdown"}
 requires-python = ">=3.11.4"
@@ -55,6 +55,10 @@ Issues = "https://github.com/EC-DIGIT-CSIRC/sysdiagnose/issues"
 [project.scripts]
 sysdiag = "sysdiagnose.__main__:main"
 saf = "sysdiagnose.__main__:main"
+
+# Version is derived from git tags instead of being stored here.
+[tool.hatch.version]
+source = "vcs"
 
 [tool.hatch.metadata]
 allow-direct-references = true
@@ -116,8 +120,8 @@ indent-style = "space"
 line-ending = "auto"
 
 [tool.semantic_release]
-version_toml = ["pyproject.toml:project.version"]
-commit_message = "chore(release): {version} [skip ci]"
+# No version_toml / commit_message: PSR only tags (run with commit=false), so protected
+# branches are not an issue. The last release is read from git tags.
 # Anything MAY change at any time.
 allow_zero_version = true
 major_on_zero = false

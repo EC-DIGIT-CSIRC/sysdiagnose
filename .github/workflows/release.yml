@@ -29,6 +29,9 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           changelog: "false"
+          # Don't commit the version bump: only create and push the tag
+          # (works with a protected main branch).
+          commit: "false"
 
       - name: Generate release notes with git-cliff
         id: git-cliff
