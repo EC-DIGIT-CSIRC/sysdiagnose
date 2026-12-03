@@ -45,6 +45,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
   "ruff>=0.11.0,<0.16.0",
+  "pre-commit>=4.0.0,<5.0.0",
 ]
 
 [project.urls]
@@ -113,3 +114,14 @@ known-third-party = ["yara"]
 quote-style = "double"
 indent-style = "space"
 line-ending = "auto"
+
+[tool.semantic_release]
+version_toml = ["pyproject.toml:project.version"]
+commit_message = "chore(release): {version} [skip ci]"
+# Anything MAY change at any time.
+allow_zero_version = true
+major_on_zero = false
+
+[tool.semantic_release.commit_parser_options]
+# Commit types that trigger a PATCH release. Other types (docs, ci, chore, ...) do not release.
+patch_tags = ["fix", "perf", "refactor"]
