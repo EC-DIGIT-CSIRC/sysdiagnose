@@ -8,6 +8,11 @@ from datetime import datetime
 import yara
 
 from sysdiagnose.utils.base import BaseAnalyserInterface, Event, SysdiagnoseConfig, logger
+from sysdiagnose.utils.rule_validation import STATUS_FAIL, STATUS_OK, RuleCheckResult
+
+# Default rules directory, overridable via SYSDIAGNOSE_YARA_RULES_PATH.
+DEFAULT_RULES_PATH = "./yara"
+RULES_PATH_ENV_VAR = "SYSDIAGNOSE_YARA_RULES_PATH"
 
 # These are the commonly used external variables that can be used in the YARA rules
 externals = {
@@ -19,6 +24,34 @@ externals = {
 }
 
 
+def get_rules_path() -> str:
+    """Return the configured YARA rules directory (env override or default)."""
+    return os.getenv(RULES_PATH_ENV_VAR, DEFAULT_RULES_PATH)
+
+
+def validate_yara_rules(rules_path: str) -> list[RuleCheckResult]:
+    """Compile each ``*.yar`` file under a directory (or a single file) with ``externals``.
+
+    Needs no case. Returns one result per file; an empty list if there are no rule files.
+    """
+    if os.path.isfile(rules_path):
+        rule_files = [rules_path]
+    else:
+        rule_files = sorted(glob.glob(os.path.join(rules_path, "**", "*.yar"), recursive=True))
+
+    results = []
+    for rule_file in rule_files:
+        if not os.path.isfile(rule_file):
+            continue
+        logger.info(f"Loading YARA rule: {rule_file}", extra={"yara_rule_file": rule_file})
+        try:
+            yara.compile(filepath=rule_file, externals=externals)
+            results.append(RuleCheckResult(rule_file, STATUS_OK))
+        except yara.Error as e:  # yara.SyntaxError is a subclass
+            results.append(RuleCheckResult(rule_file, STATUS_FAIL, [str(e)], e))
+    return results
+
+
 class YaraAnalyser(BaseAnalyserInterface):
     description = "Scan the case folder using YARA rules ('./yara' or SYSDIAGNOSE_YARA_RULES_PATH)"
     format = "jsonl"
@@ -28,7 +61,7 @@ class YaraAnalyser(BaseAnalyserInterface):
 
     def __init__(self, config: SysdiagnoseConfig, case: dict) -> None:
         super().__init__(__file__, config, case)
-        self.yara_rules_path = os.getenv("SYSDIAGNOSE_YARA_RULES_PATH", "./yara")
+        self.yara_rules_path = get_rules_path()
 
     def _scanner_output_files(self) -> list[str]:
         """Return the parsed_data output paths of all scanner modules (scannable=False).
@@ -99,22 +132,17 @@ class YaraAnalyser(BaseAnalyserInterface):
             raise FileNotFoundError(f"YARA rules folder not found: {self.yara_rules_path}")
 
         rule_filepaths = {}
-        rule_files_to_test = glob.glob(os.path.join(self.yara_rules_path, "**", "*.yar"), recursive=True)
-        for rule_file in rule_files_to_test:
-            if not os.path.isfile(rule_file):
+        for result in validate_yara_rules(self.yara_rules_path):
+            if result.status == STATUS_FAIL:
+                logger.error(
+                    f"Error compiling rule {result.path}",
+                    exc_info=result.exception,
+                    extra={"yara_rule_file": result.path},
+                )
                 continue
-            logger.info(f"Loading YARA rule: {rule_file}", extra={"yara_rule_file": rule_file})
-            try:
-                yara.compile(filepath=rule_file, externals=externals)
-                # Valid rule, add it to the rule_filepaths
-                namespace = rule_file[len(self.yara_rules_path) :].strip(os.path.sep)
-                rule_filepaths[namespace] = rule_file
-            except yara.SyntaxError:
-                logger.exception(f"Error compiling rule {rule_file}", extra={"yara_rule_file": rule_file})
-                continue
-            except yara.Error:
-                logger.exception(f"Error compiling rule {rule_file}", extra={"yara_rule_file": rule_file})
-                continue
+            # Valid rule, add it to the rule_filepaths
+            namespace = result.path[len(self.yara_rules_path) :].strip(os.path.sep)
+            rule_filepaths[namespace] = result.path
 
         if rule_filepaths:
             return rule_filepaths

@@ -420,6 +420,9 @@ of the rule set still loads and the run continues.
 - **Known module with no output for this case** → not an error; the rule is simply a no-op
   for that case.
 
+> Check your rules before deploying them with `saf validate sigma <dir>`; it reports each
+> file as OK, WARN or FAIL without needing a case.
+
 > If **no** valid rules are found at all (empty rules directory, or every rule rejected),
 > `sigmascan` logs a warning and produces no alerts — the run still succeeds.
 

@@ -74,3 +74,15 @@ https://github.com/ydkhatri/UnifiedLogReader
 db="filename"
 for i in `sqlite3 "$db" "SELECT name FROM sqlite_master WHERE type='table';"`; do  a=$(sqlite3 "$db" "SELECT COUNT(*) FROM '$i'"); echo -e "$a\t$i"; done | sort -n  > powerlogs_cnt
 
+
+# Validate YARA and Sigma rules
+
+Check rule files without a case and without running a scan:
+````
+saf validate sigma [path]
+saf validate yara [path]
+saf validate all
+````
+`path` is a rules directory or a single rule file. It defaults to `./sigma` (`SYSDIAGNOSE_SIGMA_RULES_PATH`) or `./yara` (`SYSDIAGNOSE_YARA_RULES_PATH`); `all` takes no path.
+
+Each file is reported as `OK`, `WARN` (valid, with notes such as dropped unknown modules) or `FAIL` (with the reason), followed by a summary. The exit code is non-zero if any rule fails, the path does not exist, or no rule files are found. `WARN` alone does not fail.

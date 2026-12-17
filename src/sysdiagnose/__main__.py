@@ -53,6 +53,52 @@ def analyse_parser_error(message: str) -> None:
     sys.exit(2)
 
 
+def validate_rules(what: str, path: str | None, sd: Sysdiagnose) -> int:
+    """Validate Sigma and/or YARA rules, print a per-file report and return the exit code.
+
+    Returns 0 if no rule failed, 1 if a rule failed, the path is missing or no rule files exist,
+    and 2 for invalid arguments.
+    """
+    # imported here to keep the CLI start-up light; modules (not bare names) so that e.g.
+    # get_rules_path() is visibly sigma- or yara-specific at the call site
+    from sysdiagnose.analysers import yarascan
+    from sysdiagnose.sigmascan import loader as sigma_loader
+    from sysdiagnose.sigmascan import logsource as sigma_logsource
+    from sysdiagnose.sigmascan import validate as sigma_validate
+    from sysdiagnose.utils.rule_validation import STATUS_FAIL, format_report
+
+    if what == "all" and path:
+        print("A path cannot be given with 'all', use 'sigma' or 'yara' to validate a specific path", file=sys.stderr)
+        return 2
+
+    kinds = ["sigma", "yara"] if what == "all" else [what]
+    exit_code = 0
+    for kind in kinds:
+        default_path = sigma_loader.get_rules_path() if kind == "sigma" else yarascan.get_rules_path()
+        rules_path = path or default_path
+
+        print(f"Validating {kind} rules in {rules_path}")
+        if not os.path.exists(rules_path):
+            print(f"Error: {kind} rules path does not exist: {rules_path}", file=sys.stderr)
+            exit_code = 1
+            continue
+
+        if kind == "sigma":
+            results = sigma_validate.validate_sigma_rules(rules_path, sigma_logsource.discover_modules(sd.config))
+        else:
+            results = yarascan.validate_yara_rules(rules_path)
+        if not results:
+            print(f"Error: no {kind} rule files found in {rules_path}", file=sys.stderr)
+            exit_code = 1
+            continue
+
+        for line in format_report(results):
+            print(line)
+        if any(r.status == STATUS_FAIL for r in results):
+            exit_code = 1
+    return exit_code
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="sysdiag", description="Sysdiagnose Analysis Framework - parsing and analysis"
@@ -124,6 +170,15 @@ def main() -> None:
     subparsers.add_parser("parsers", help="List parsers")
     subparsers.add_parser("analysers", help="List analysers")
 
+    # validate mode (no case needed)
+    validate_parser = subparsers.add_parser("validate", help="Validate Sigma and/or YARA rules (no case needed)")
+    validate_parser.add_argument("what", choices=["sigma", "yara", "all"], help="Which rules to validate")
+    validate_parser.add_argument(
+        "path",
+        nargs="?",
+        help="Rules directory or single rule file (default: the analyser's default or environment variable)",
+    )
+
     # Enable shell tab-completion (no-op unless running under the completion hook).
     # Must be called after the parser is fully built and before parse_args().
     argcomplete.autocomplete(parser)
@@ -161,6 +216,9 @@ def main() -> None:
         except Exception as e:
             print(f"Error deleting case: {e!s}")
             sys.exit(1)
+
+    elif args.mode == "validate":
+        sys.exit(validate_rules(args.what, args.path, sd))
 
     elif args.mode == "cases":
         sd.print_list_cases(verbose=args.verbose)
